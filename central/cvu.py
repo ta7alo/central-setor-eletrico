@@ -15,6 +15,8 @@ projeção anual da EIA, que muda quando sai edição nova. Na troca da curva, c
 Desde 1º/01/2027 o CVU não leva mais PIS/Pasep e Cofins (Resolução Normativa ANEEL 1.182/2026, art. 11). O estrutural de janeiro já saiu sem eles, e de lá vem a
 alíquota de cada usina: 9,25%, 3,65%, zero ou uma mistura.
 
+Muitas usinas do leilão de capacidade só estão no estrutural, porque o contrato ainda vai começar. A fórmula delas sai dele: cada ano da curva conta como um mês.
+
 O teste refaz a previsão de cada mês passado com o que se sabia no fechamento do mês da cotação, e a compara com repetir o último CVU publicado.
 """
 from __future__ import annotations
@@ -61,7 +63,7 @@ GRUPOS = {k: v[0] for k, v in INDICES.items()} | {"usd": "Só o dólar", "brl": 
 # preço aberto -> nome e unidade do que a página mostra
 ABERTOS = {"hh": ("Henry Hub à vista, EIA", "US$/MMBtu"), "gnl": ("GNL entregue na União Europeia, ACER", "US$/MMBtu"), "brent": ("Brent à vista, EIA", "US$/barril"), "diesel": ("Diesel no Golfo do México, EIA", "US$/galão"),
            "oleo": ("Óleo combustível na União Europeia, Comissão Europeia", "US$/t"), "carvao": ("Carvão da Austrália, Banco Mundial", "US$/t")}
-ARQUIVO = config.TABELAS / "cvu_previsto.json"
+ARQUIVO, PARA_BAIXAR = config.TABELAS / "cvu_previsto.json", config.TABELAS / "cvu_arquivos.json"
 _M = lambda t: pd.Period(t, "M")
 
 
@@ -71,13 +73,22 @@ def _limpo(t) -> str:
     return " ".join(unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().upper().split())
 
 
+def _coluna(t) -> str:
+    """O cabeçalho muda de um ano para o outro: PREÇO, PRECO e até PREÃ‡O."""
+    return "CODIGO_MODELO_PRECO" if (n := _limpo(t).replace(" ", "_")).startswith("CODIGO_MODELO") else n
+
+
+def _chave(cod: pd.Series, produto: pd.Series) -> pd.Series:
+    return cod.astype(int).astype(str) + "|" + produto.map(_limpo).replace({"NAN": "", "NONE": ""})
+
+
 def publicado(pasta: str) -> pd.DataFrame:
     """Os arquivos da CCEE em uma tabela só: mes, chave, cod, usina, leilao, combustivel, cvu e, no conjuntural, custo; no estrutural, ano."""
     partes = []
     with con() as c:
         for a in brutos(pasta):
             t = c.execute(f"select * from {ler_parquet([a])}").df()
-            t.columns = ["CODIGO_MODELO_PRECO" if (n := _limpo(x).replace(" ", "_")).startswith("CODIGO_MODELO") else n for x in t.columns]  # o cabeçalho muda de um ano para o outro: PREÇO, PRECO e até PREÃ‡O
+            t.columns = [_coluna(x) for x in t.columns]
             partes.append(t)
     if not partes:
         return pd.DataFrame(columns=["mes", "chave", "cod", "usina", "leilao", "combustivel", "inicio", "termino", "cvu", "custo", "ano"])
@@ -87,8 +98,7 @@ def publicado(pasta: str) -> pd.DataFrame:
     vazio = {"NAN": "", "NONE": ""}
     s = pd.DataFrame({
         "mes": pd.PeriodIndex(t["MES_REFERENCIA"].astype(str).str[:6], freq="M"), "cod": cod[t.index].astype(int), "usina": t["SIGLA_PARCELA"].astype(str).str.split("(").str[0].str.strip(),
-        "leilao": t["LEILAO"].map(_limpo).replace(vazio), "combustivel": t["TIPO_COMBUSTIVEL"].map(_limpo), "produto": t["PRODUTO"].map(_limpo).replace(vazio)})
-    s["chave"] = s["cod"].astype(str) + "|" + s["produto"]
+        "leilao": t["LEILAO"].map(_limpo).replace(vazio), "combustivel": t["TIPO_COMBUSTIVEL"].map(_limpo), "chave": _chave(cod[t.index], t["PRODUTO"])})
     for nome, col in (("inicio", "INICIO_SUPRIMENTO"), ("termino", "TERMINO_SUPRIMENTO")):
         s[nome] = pd.to_datetime(t[col], format="%d/%m/%Y", errors="coerce").dt.to_period("M")
     for nome, col in (("cvu", "CVU_ESTRUTURAL" if "CVU_ESTRUTURAL" in t else "CVU_CONJUNTURAL"), ("custo", "CUSTO_COMBUSTIVEL"), ("ano", "ANO_HORIZONTE")):
@@ -305,7 +315,8 @@ def aliquotas(estrutural: pd.DataFrame, conjuntural: pd.DataFrame, formulas: dic
     saida, seguem = {}, {}
     anos = e.pivot_table(index="chave", columns="ano", values="cvu", aggfunc="first")
     for chave, linha in anos.iterrows():
-        if chave not in c.index:
+        if chave not in c.index:  # as do leilão de capacidade já vinham sem ele: o estrutural delas não caiu em janeiro
+            saida[chave] = 0.0
             continue
         cheio, v, f = c.loc[chave], linha.dropna(), formulas.get(chave, Formula())
         if f.pesos and f.confia:
@@ -352,6 +363,7 @@ class Base:
     pmo_estrutural: pd.Period | None
     curva: pd.DataFrame                       # [ano, índice]: a cotação de cada ano no estrutural
     respostas: dict[str, np.ndarray]          # índice -> quanto cada ano da curva responde ao preço à vista
+    so_estrutural: dict[str, Formula]         # a conta do CVU inteiro de quem não está no conjuntural
 
 
 def _bruto(t: pd.DataFrame, desde: pd.Period | None, aliquota: dict[str, float]) -> pd.DataFrame:
@@ -446,6 +458,21 @@ def formular(c: pd.DataFrame, conj: pd.DataFrame, estr: pd.DataFrame, w: Mundo, 
     return I, dolar, formulas, curvas
 
 
+def so_no_estrutural(estr: pd.DataFrame, curvas: dict[pd.Period, pd.DataFrame], dolar: pd.Series, passo: pd.DataFrame, fora: set[str]) -> dict[str, Formula]:
+    """A fórmula de quem está no estrutural e não no conjuntural, quase sempre porque o contrato ainda vai começar. Cada ano da curva conta como um mês, com o CVU inteiro no lugar do custo: os demais custos ficam na parcela do IPCA."""
+    meses, saida = sorted(curvas)[-3:], {}
+    X = {m: curvas[m].assign(dolar=dolar[m - 2]).join(pd.DataFrame([passo.loc[m]] * len(curvas[m]), index=curvas[m].index)) for m in meses}
+    for k, t in estr[estr["mes"].isin(meses) & ~estr["chave"].isin(fora)].groupby("chave"):
+        partes = [X[m].assign(y=v.set_index("ano")["cvu"]) for m, v in t.groupby("mes")]
+        if t["mes"].max() != meses[-1]:
+            continue
+        f = formula(pd.concat(partes, ignore_index=True), t["combustivel"].iloc[-1])
+        if not f.erro <= 0.05 and len(partes) > 1:  # o contrato mudou no meio: vale o último PMO
+            f = min(f, formula(partes[-1], t["combustivel"].iloc[-1]), key=lambda g: np.nan_to_num(g.erro, nan=np.inf))
+        saida[k] = f if f.pesos or len(partes) > 1 else Formula()  # com um PMO só e sem índice, não dá para saber se é o dólar ou o IPCA: fica parada
+    return saida
+
+
 def _seguido(y: pd.Series) -> pd.Series:
     """Só os meses desde a última falha: a usina que some da lista volta com outro contrato."""
     corte = [b for a, b in zip(y.index[:-1], y.index[1:]) if (b - a).n > 2]
@@ -489,7 +516,8 @@ def saber(d: Dados, conj_ate: pd.Period, rev_ate: pd.Period, dia: date) -> Base:
     futuro = conj_todo[(conj_todo["mes"] == conj_ate) & (conj_todo["inicio"] > conj_todo["mes"])].drop_duplicates("chave").set_index("chave")
     pmo = max(curvas) if curvas else None
     tabela = estr[estr["mes"] == pmo].pivot_table(index="chave", columns="ano", values="cvu", aggfunc="first") if pmo is not None else pd.DataFrame()
-    return Base(c.index[-1], I, dolar, formulas, _quem(junto), _quem(futuro.assign(q=futuro["mes"] - 2)), tabela, pmo, curvas.get(pmo, pd.DataFrame()), respostas(curvas, I))
+    so = so_no_estrutural(estr, curvas, dolar, degraus(d.w, dia, pd.period_range(c.index[0] + 2, c.index[-1] + 2, freq="M")), set(junto.index))
+    return Base(c.index[-1], I, dolar, formulas, _quem(junto), _quem(futuro.assign(q=futuro["mes"] - 2)), tabela, pmo, curvas.get(pmo, pd.DataFrame()), respostas(curvas, I), so)
 
 
 # ---------------------------------------------------------------- a previsão
@@ -519,19 +547,22 @@ def _media_do_ano(c: Cenario, q: pd.Period, ano: int) -> float:
     return float(v.mean()) if len(v) == 12 else np.nan
 
 
+def _do_contrato(b: Base, c: Cenario, k: str, l: pd.Series, pmo: pd.Period) -> tuple[float, float]:
+    """(custo do combustível, demais custos) de um contrato no PMO, a partir do que `l` traz publicado."""
+    f, custo, de = b.formulas.get(k, Formula()), l["custo"], l["pmo"]
+    if f.confia and custo > 0:
+        custo *= f.custo(c.indices.loc[pmo - 2], c.dolar[pmo - 2], c.degrau.loc[pmo]) / f.custo(b.indices.loc[l["q"]], b.dolar[l["q"]], c.degrau.loc[de])
+    return custo, l["outros"] * (c.degrau[f.mes][pmo] / c.degrau[f.mes][de] if f.confia else 1.0)
+
+
 def conjuntural(b: Base, c: Cenario, pmo: pd.Period) -> pd.DataFrame:
     """chave -> o que se prevê para o PMO, com imposto: o custo do combustível e os demais custos."""
-    q, linhas = pmo - 2, {}
+    linhas = {}
     for k, l in b.ultimo.iterrows():
         if k in b.depois.index and pmo >= b.depois.loc[k, "inicio"]:
             l = b.depois.loc[k]
-        if l["termino"] is not pd.NaT and l["termino"] < pmo:
-            continue  # o contrato acaba antes
-        f, custo, de = b.formulas.get(k, Formula()), l["custo"], l["pmo"]
-        sobe = c.degrau[f.mes][pmo] / c.degrau[f.mes][de] if f.confia else 1.0
-        if f.confia and custo > 0:
-            custo *= f.custo(c.indices.loc[q], c.dolar[q], c.degrau.loc[pmo]) / f.custo(b.indices.loc[l["q"]], b.dolar[l["q"]], c.degrau.loc[de])
-        linhas[k] = (custo, l["outros"] * sobe)
+        if l["termino"] is pd.NaT or l["termino"] >= pmo:  # senão, o contrato acaba antes
+            linhas[k] = _do_contrato(b, c, k, l, pmo)
     return pd.DataFrame.from_dict(linhas, orient="index", columns=["custo", "outros"])
 
 
@@ -560,19 +591,19 @@ def estrutural(b: Base, c: Cenario, pmo: pd.Period) -> pd.DataFrame:
     de, anos, linhas = b.pmo_estrutural, range(pmo.year, pmo.year + 5), {}
     cot = {k: {a: _cotacao(b, c, k, pmo, a) for a in anos} for k in INDICES}
     for k, linha in b.estrutural.iterrows():
-        v, f = linha.dropna(), b.formulas.get(k, Formula())
+        v, l = linha.dropna(), b.ultimo.loc[k] if k in b.ultimo.index else None
         if not len(v):
             continue
-        l = b.ultimo.loc[k] if k in b.ultimo.index else None
+        f = (b.so_estrutural if l is None else b.formulas).get(k, Formula())
         sobe = c.degrau[f.mes][pmo] / c.degrau[f.mes][de] if f.confia else 1.0
         outros = float(l["outros"]) * c.degrau[f.mes][de] / c.degrau[f.mes][l["pmo"]] if l is not None else 0.0
         for a in anos:
             antes, r = float(v.get(a, v.iloc[-1])), 1.0
-            if l is not None and f.confia and l["custo"] > 0:
+            if f.confia and (l is None or l["custo"] > 0):
                 ref = a if a in b.curva.index else b.curva.index[-1]
                 r = f.custo({i: cot[i][a] for i in INDICES}, c.dolar[pmo - 2], c.degrau.loc[pmo]) / f.custo({i: b.curva[i].get(ref, np.nan) for i in INDICES}, b.dolar[de - 2], c.degrau.loc[de])
                 r = r if np.isfinite(r) else c.dolar[pmo - 2] / b.dolar[de - 2]
-            linhas.setdefault(k, {})[a] = (antes - outros) * r + outros * sobe if l is not None else antes
+            linhas.setdefault(k, {})[a] = (antes - outros) * r + outros * sobe
     return pd.DataFrame.from_dict(linhas, orient="index")
 
 
@@ -600,12 +631,10 @@ def testar(d: Dados, origens: int | None = None) -> pd.DataFrame:
                 if (pmo, k) in real:
                     linhas.append(("conjuntural", k, b.formulas.get(k, Formula()).principal, pmo, h, 0, v, b.ultimo["cvu"][k], real[pmo, k]))
             for k, linha in estrutural(b, c, pmo).iterrows():
-                if k not in b.ultimo.index:
-                    continue
-                antes = b.estrutural.loc[k].dropna()
+                so, antes = k not in b.ultimo.index, b.estrutural.loc[k].dropna()
                 for a, v in linha.items():
                     if (pmo, k, a) in real_e:
-                        linhas.append(("estrutural", k, b.formulas.get(k, Formula()).principal, pmo, h, int(a) - pmo.year, v, float(antes.get(a, antes.iloc[-1])), real_e[pmo, k, a]))
+                        linhas.append(("so_estrutural" if so else "estrutural", k, (b.so_estrutural if so else b.formulas).get(k, Formula()).principal, pmo, h, int(a) - pmo.year, v, float(antes.get(a, antes.iloc[-1])), real_e[pmo, k, a]))
     return pd.DataFrame(linhas, columns=["tipo", "chave", "grupo", "pmo", "adiante", "ano", "previsto", "repetir", "publicado"])
 
 
@@ -632,7 +661,7 @@ def resumir_teste(t: pd.DataFrame) -> dict:
     t = t.assign(e=100 * (t["previsto"] / t["publicado"] - 1).abs(), r=100 * (t["repetir"] / t["publicado"] - 1).abs())
     conj, estr, indice = (t[t["tipo"] == q] for q in ("conjuntural", "estrutural", "indice"))
     seguem, perto = conj[conj["grupo"].isin(INDICES)], conj[conj["adiante"] == 0]
-    e0 = estr[(estr["adiante"] == 0) & estr["grupo"].isin(INDICES)]
+    e0, so = estr[(estr["adiante"] == 0) & estr["grupo"].isin(INDICES)], t[(t["tipo"] == "so_estrutural") & (t["adiante"] == 0)]
     na_troca = e0["pmo"].dt.month.isin(TROCA)
     faixa = lambda q, por: q.groupby(por)["e"].quantile(SEGURA / 100)
     f, fe = faixa(conj, ["grupo", "adiante"]).unstack().reindex(columns=range(ADIANTE)).ffill(axis=1).cummax(axis=1), faixa(estr.assign(troca=estr["pmo"].dt.month.isin(TROCA)), ["grupo", "adiante", "ano"])
@@ -645,6 +674,7 @@ def resumir_teste(t: pd.DataFrame) -> dict:
         "trocas": [{"pmo": str(p), "ano": int(a), "erro": round(float(r["erro"]), 2), "repetir": round(float(r["repetir"]), 2)} for (p, a), r in _erros(e0[na_troca], ["pmo", "ano"]).iterrows()],
         "troca_por_grupo": _linhas(_erros(e0[na_troca & (e0["ano"] == 0)], ["grupo"]).reindex([g for g in INDICES if g in set(e0["grupo"])]).dropna(), "grupo"),
         "entre_trocas": _linhas(_erros(e0[~na_troca].assign(tudo="todas"), ["tudo"]), "tudo"),
+        "so_estrutural": _linhas(_erros(so.assign(quando=np.where(so["pmo"].dt.month.isin(TROCA), "troca", "entre")), ["quando"]), "quando"),
         "faixa": {g: [round(float(x), 2) for x in l] for g, l in zip(f.index, f.to_numpy())},
         "faixa_estrutural": {f"{g}|{int(a)}|{int(n)}": round(float(x), 2) for (g, a, n), x in fe.items()},
     }
@@ -730,16 +760,37 @@ def veredito(t: dict) -> str:
     return " ".join(frases)
 
 
-def prever(d: Dados, hoje: date, teste: pd.DataFrame, provas: dict) -> dict:
-    conj_ate, rev_ate = d.conj["mes"].max(), d.rev["mes"].max()
-    b = saber(d, conj_ate, rev_ate, hoje)
-    meses = list(pd.period_range(conj_ate + 1, periods=ADIANTE, freq="M"))
+@dataclass
+class Conta:
+    """A previsão dos próximos PMOs, de onde saem a página e os arquivos para baixar. Os valores têm o imposto."""
+
+    base: Base
+    cenario: Cenario
+    pmo: pd.Period                            # o último conjuntural publicado
+    meses: list[pd.Period]
+    previstos: dict[pd.Period, pd.DataFrame]  # PMO -> custo e outros, por chave
+    curva: dict[pd.Period, pd.DataFrame]      # PMO -> estrutural, [chave, ano]
+    sem: dict[str, pd.Period]                 # tabela -> PMO em que ela sai, ou se supõe que saia, sem o imposto
+    aliquota: dict[str, float]
+
+    def fica(self, tabela: str, k: str, pmo: pd.Period) -> float:
+        """O que sobra do valor quando o imposto sai."""
+        return 1 - self.aliquota.get(k, CHEIA) if pmo >= self.sem[tabela] else 1.0
+
+
+def calcular(d: Dados, hoje: date) -> Conta:
+    pmo = d.conj["mes"].max()
+    b, meses = saber(d, pmo, d.rev["mes"].max(), hoje), list(pd.period_range(pmo + 1, periods=ADIANTE, freq="M"))
     c = cenario(b, d.w, hoje, meses[-1] - 2)
-    sem = {"conjuntural": d.sem["conj"] or max(TIRA_IMPOSTO, conj_ate + 1), "estrutural": d.sem["estr"] or max(TIRA_IMPOSTO, conj_ate + 1)}
+    sem = {n: d.sem[q] or max(TIRA_IMPOSTO, pmo + 1) for n, q in (("conjuntural", "conj"), ("estrutural", "estr"))}
+    return Conta(b, c, pmo, meses, {p: conjuntural(b, c, p) for p in meses}, {p: estrutural(b, c, p) for p in meses}, sem, d.aliquota)
+
+
+def prever(d: Dados, x: Conta, hoje: date, teste: pd.DataFrame, provas: dict) -> dict:
+    b, c, conj_ate, meses, sem, previstos, curva, rev_ate = x.base, x.cenario, x.pmo, x.meses, x.sem, x.previstos, x.curva, d.rev["mes"].max()
     adiante = [(p - 2 - _M(hoje)).n + 1 if p - 2 > b.mes else -1 for p in meses]  # -1: a cotação já saiu no revisado
     publicado_ = {q: vigentes(publicado(q)) for q in ("cvu_conjuntural", "cvu_estrutural")}
     fator = {k: 1 - d.aliquota.get(k, CHEIA) for k in b.ultimo.index}
-    previstos, curva = {p: conjuntural(b, c, p) for p in meses}, {p: estrutural(b, c, p) for p in meses}
     passado = publicado_["cvu_conjuntural"].pivot_table(index="mes", columns="chave", values="cvu", aggfunc="first")
     perto = teste[(teste["tipo"] == "conjuntural") & (teste["adiante"] == 0)]
     agora = vigentes(d.conj[d.conj["mes"] == conj_ate]).set_index("chave")
@@ -781,11 +832,84 @@ def prever(d: Dados, hoje: date, teste: pd.DataFrame, provas: dict) -> dict:
         "anos": [[p.year + j for j in range(5)] for p in meses], "troca": [p.month in TROCA for p in meses],
         "imposto": {"conjuntural": str(sem["conjuntural"]), "estrutural": str(sem["estrutural"]), "falta": d.sem["conj"] is None, "suposto": d.sem["conj"] is None and d.sem["rev"] is None},
         "dolar": {"historico": [[str(m), _r(v, 4)] for m, v in b.dolar[b.indices.index[0]:].items()], "previsto": [[str(m), _r(v, 4)] for m, v in c.dolar[b.mes + 1:].items()], "ate": d.w.diario["dolar"].index[-1].date().isoformat()},
-        "edicao": str(max(vistas(d.w, hoje), default="")), "grupos": GRUPOS, "indices": indices, "por_indice": resumir_grupos(usinas, ADIANTE), "usinas": usinas, "teste": provas,
+        "edicao": str(max(vistas(d.w, hoje), default="")), "grupos": GRUPOS, "indices": indices, "por_indice": resumir_grupos(usinas, ADIANTE), "usinas": usinas, "so_estrutural": len(set(b.estrutural.index) - set(b.ultimo.index)), "teste": provas,
     }
     velho = lambda i: (_M(hoje) - _M(i["ate"])).n > 2 if i["chave"] == "carvao" else (hoje - date.fromisoformat(i["ate"])).days > PARADO
     return r | {"fatos": fatos(r), "veredito": veredito(provas), "parados": [{"nome": i["nome"], "aberto": i["aberto"], "ate": i["ate"]} for i in indices if velho(i)]}
 
+
+# ---------------------------------------------------------------- os arquivos no formato da CCEE
+
+def _crus(pasta: str, mes: pd.Period) -> pd.DataFrame:
+    """As linhas do PMO como vieram no arquivo da CCEE: as mesmas colunas, a mesma ordem, tudo em texto. Mais três colunas de serviço: _k, _de e _ate."""
+    with con() as c:
+        for a in reversed(brutos(pasta)):
+            t = c.execute(f"select * from {ler_parquet([a])} where MES_REFERENCIA::varchar = '{mes:%Y%m}'").df()
+            if len(t):
+                break
+    t = t.astype(object).where(t.notna(), "")
+    nomes = {_coluna(n): n for n in t}
+    cod, prazo = pd.to_numeric(t[nomes["CODIGO_MODELO_PRECO"]], errors="coerce"), lambda n: pd.to_datetime(t[n], format="%d/%m/%Y", errors="coerce").dt.to_period("M")
+    return t.assign(_k=_chave(cod.fillna(-1), t["PRODUTO"]), _de=prazo("INICIO_SUPRIMENTO"), _ate=prazo("TERMINO_SUPRIMENTO"))
+
+
+def _numero(v: float) -> str:
+    """Até duas casas, com ponto e sem zero à direita, como no portal: 366.1."""
+    return f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+def _ccee(partes: list[pd.DataFrame]) -> dict:
+    """O CSV do portal: UTF-8 sem marca, vírgula entre as colunas, ponto no decimal, e nada depois da última linha."""
+    t = pd.concat(partes, ignore_index=True)
+    return {"linhas": len(t), "texto": t[[n for n in t if not n.startswith("_")]].to_csv(index=False, lineterminator="\r\n").removesuffix("\r\n")}
+
+
+def _conjuntural_ccee(x: Conta, com_imposto: bool) -> dict:
+    t, partes = _crus("cvu_conjuntural", x.pmo), []
+    dois = t["_k"].duplicated(keep=False)  # o contrato que vale e o que ainda vai começar, cada um na sua linha
+    for p in x.meses:
+        vale, linhas = ~(t["_ate"] < p).fillna(False).astype(bool), []
+        for k, de, repete, custo, cvu in zip(*(s[vale] for s in (t["_k"], t["_de"], dois, t["CUSTO_COMBUSTIVEL"], t["CVU_CONJUNTURAL"]))):
+            if repete and k in x.base.depois.index and de is not pd.NaT and de > p:
+                v = _do_contrato(x.base, x.cenario, k, x.base.depois.loc[k], p)
+            elif k in x.previstos[p].index:
+                v = tuple(x.previstos[p].loc[k])
+            else:  # sem código no modelo de preço: fica o que saiu
+                v = (float(custo or 0) / x.fica("conjuntural", k, x.pmo), (float(cvu or 0) - float(custo or 0)) / x.fica("conjuntural", k, x.pmo))
+            fica = 1.0 if com_imposto else x.fica("conjuntural", k, p)
+            linhas.append((_numero(v[0] * fica), _numero(sum(v) * fica)))
+        q = t[vale].assign(MES_REFERENCIA=f"{p:%Y%m}")
+        q["CUSTO_COMBUSTIVEL"], q["CVU_CONJUNTURAL"] = zip(*linhas)
+        partes.append(q)
+    return _ccee(partes)
+
+
+def _estrutural_ccee(x: Conta) -> dict:
+    de, partes = x.base.pmo_estrutural, []
+    t = _crus("cvu_estrutural", de)
+    t["_ano"], quem = t["ANO_HORIZONTE"].astype(int), [n for n in t if n not in ("ANO_HORIZONTE", "CVU_ESTRUTURAL")]
+    t["_bloco"] = (t[quem].astype(str) != t[quem].astype(str).shift()).any(axis=1).cumsum()
+    for p in x.meses:
+        q = t[~(t["_ate"] < p).fillna(False).astype(bool)]
+        if p.year > de.year:  # na virada sai o ano que passou e entra mais um, com a mesma usina
+            q = pd.concat([q[q["_ano"] >= p.year], *(q[q["_ano"] == de.year + 4].assign(_ano=a) for a in range(de.year + 5, p.year + 5))]).sort_values(["_bloco", "_ano"], kind="stable")
+        v = [x.curva[p].at[k, a] * x.fica("estrutural", k, p) if k in x.curva[p].index else float(antes or 0) for k, a, antes in zip(q["_k"], q["_ano"], q["CVU_ESTRUTURAL"])]
+        partes.append(q.assign(MES_REFERENCIA=f"{p:%Y%m}", ANO_HORIZONTE=q["_ano"].astype(str), CVU_ESTRUTURAL=[_numero(y) for y in v]))
+    return _ccee(partes)
+
+
+def arquivos(x: Conta, com_imposto: bool) -> dict:
+    """Os CVUs previstos nos arquivos que a CCEE publicaria com eles. `com_imposto`: também o conjuntural com PIS e Cofins, enquanto o publicado os tem."""
+    nome = lambda tabela, fim="": f"custo_variavel_unitario_{tabela}_previsto_{x.meses[0]:%Y%m}_{x.meses[-1]:%Y%m}{fim}.csv"
+    r = {"conjuntural": {"nome": nome("conjuntural")} | _conjuntural_ccee(x, False)}
+    if com_imposto:
+        r["conjuntural_com_imposto"] = {"nome": nome("conjuntural", "_com_pis_cofins")} | _conjuntural_ccee(x, True)
+    if x.base.pmo_estrutural is not None:
+        r["estrutural"] = {"nome": nome("estrutural")} | _estrutural_ccee(x)
+    return r
+
+
+# ---------------------------------------------------------------- guardar
 
 def _segundo_sabado(p: pd.Period) -> date:
     return pd.date_range(p.start_time, periods=2, freq="W-SAT")[1].date()
@@ -818,7 +942,9 @@ def derivar(aviso=lambda _: None, hoje: date | None = None) -> dict[str, str]:
         else:
             teste = testar(d)
             salvar_json(guarda, {"assinatura": assinatura, "colunas": list(teste.columns), "linhas": teste.assign(pmo=teste["pmo"].astype(str)).round(4).values.tolist()})
-        salvar_json(ARQUIVO, prever(d, hoje, teste, resumir_teste(teste)))
+        x = calcular(d, hoje)
+        salvar_json(PARA_BAIXAR, arquivos(x, d.sem["conj"] is None))
+        salvar_json(ARQUIVO, prever(d, x, hoje, teste, resumir_teste(teste)))
         return {}
     except Exception as e:
         return {"cvu.previsto": f"{type(e).__name__}: {e}"}
@@ -827,5 +953,12 @@ def derivar(aviso=lambda _: None, hoje: date | None = None) -> dict[str, str]:
 @guardado
 def resumo() -> dict:
     if not (r := ler_json(ARQUIVO)):
+        raise FileNotFoundError("Ainda sem dados do CVU da CCEE ou dos preços de combustível. Atualize a central para baixar.")
+    return r
+
+
+@guardado
+def para_baixar() -> dict:
+    if not (r := ler_json(PARA_BAIXAR)):
         raise FileNotFoundError("Ainda sem dados do CVU da CCEE ou dos preços de combustível. Atualize a central para baixar.")
     return r

@@ -65,7 +65,7 @@ Não há senha: quem estiver na mesma rede vê tudo, inclusive o que estiver na 
 | Sobra de energia | Água vertida com máquina disponível e corte de eólicas e solares: quanto, em que hora, por quê, onde e o efeito no PLD |
 | PLD e CMO | PLD por dia e por hora, CMO semi-horário (DESSEM) e semanal (DECOMP), contra o piso e o teto |
 | PLD estimado | O PLD dos próximos dias em cada submercado, por hora e na média do dia, tirado da carga líquida e do custo marginal do DESSEM: mediana, valor esperado, faixa e chance de sair do piso; e o quanto a conta costuma errar |
-| CVU previsto | O próximo ajuste do CVU conjuntural e do estrutural da CCEE, usina a usina, para seis PMOs: o que vem da cotação, do dólar e do imposto, a faixa e o teste contra os arquivos que a CCEE já publicou |
+| CVU previsto | O próximo ajuste do CVU conjuntural e do estrutural da CCEE, usina a usina, para seis PMOs: o que vem da cotação, do dólar e do imposto, a faixa, o teste contra os arquivos que a CCEE já publicou e os previstos para baixar no mesmo formato dela |
 | Forma do preço | PLD por hora e mês, horas caras e baratas, horas no piso, o preço que cada fonte recebe e a diferença entre submercados |
 | Projeção do PMO | PLD esperado nos cenários do NEWAVE até 2030, o que mudou de uma edição para outra, as premissas e quanto a projeção errou |
 | GSF | GSF do MRE por mês, inclusive o corrente, e quanto custa a quem vendeu toda a garantia física |
@@ -199,6 +199,8 @@ A central divide a geração hidráulica do SIN, que o ONS publica todo dia, pel
 
 - **Por índice,** com a cotação fechada, previsão contra repetir: Henry Hub 3,7% e 15,6%; JKM 3,9% e 8,7%; Brent 0,5% e 8,9%; diesel 1,8% e 7,7%; óleo combustível 2,8% e 5,8%. No carvão importado, 6,2% e 6,1%: não ajuda.
 - **Estrutural:** a CCEE troca a curva futura nos PMOs de janeiro, maio e setembro. Entre uma troca e outra só o dólar e as médias andam, e o erro é de 0,06%. Nas cinco trocas do teste, o primeiro ano errou de 3,9% a 7,2%, contra 4,3% a 27,3% de repetir; em setembro de 2026 repetir foi melhor.
+- **Usinas que só estão no estrutural,** quase todas do leilão de capacidade, com contrato que ainda vai começar: a fórmula sai do próprio estrutural, em que cada ano conta como um mês. No teste, 0,2% de erro entre as trocas da curva e 3,9% nas trocas, contra 1,0% e 11,6% de repetir.
+- **Para baixar:** o conjuntural e o estrutural previstos saem nas colunas, na ordem e com os separadores do portal da CCEE, com os seis PMOs (`dados/cvu-arquivos.json`). O gravador repete byte a byte os arquivos de janeiro de 2027. Só o nome do arquivo diz que é previsão.
 - **PIS e Cofins** saem do CVU desde 01/01/2027, pela Resolução Normativa ANEEL 1.182/2026. A alíquota de cada usina vem do estrutural de janeiro, que já saiu sem eles. Enquanto o conjuntural não vier sem o imposto, a retirada no PMO seguinte é suposição, e a página mostra os valores com e sem.
 - **O que a conta não vê:** contrato novo, reajuste em data própria e as usinas do sistema isolado. A escolha dos preços abertos olhou todo o período do teste: espere um erro um pouco maior daqui para a frente.
 

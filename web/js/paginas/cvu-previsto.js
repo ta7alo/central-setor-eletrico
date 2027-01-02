@@ -1,5 +1,5 @@
 // CVU previsto: o próximo ajuste do CVU conjuntural e do estrutural da CCEE, usina a usina, e a prova contra os arquivos que ela já publicou.
-import { h, dados, num, sinal, ms, mes, data, titulo, MESES, segmentos, seletor, cabeca, secao, tabela, trocar, gravar, aviso, estatico } from '../nucleo.js';
+import { h, dados, num, sinal, ms, mes, data, titulo, MESES, segmentos, seletor, cabeca, secao, tabela, trocar, gravar, aviso, estatico, entregar, solta } from '../nucleo.js';
 import { grafico, pequenos } from '../graficos.js';
 import { calor, divergente } from '../calor.js';
 import { comTitulo, largo, veja } from '../partes.js';
@@ -94,6 +94,19 @@ function anosDaUsina(r, u) {
   });
 }
 
+// ---------------------------------------------------------------- baixar como a CCEE publica
+
+/** Um botão por tabela. O arquivo vem pronto da central, para sair igual ao do portal até no separador. */
+function baixar(comImposto) {
+  const botao = (nome, qual) => h('button', { type: 'button', class: 'botao', style: { 'min-height': '36px' }, onclick: async (e) => {
+    const b = e.currentTarget; b.disabled = true;
+    try { const a = (await dados('cvu-arquivos'))[qual()]; entregar(new Blob([a.texto], { type: 'text/csv;charset=utf-8' }), a.nome); } catch (x) { alert(x.message); } finally { b.disabled = false; }
+  } }, nome);
+  return h('div', { class: 'campo' }, h('span', {}, 'Baixar no formato da CCEE'), h('div', { style: { display: 'flex', gap: '8px' } }, botao('CVU conjuntural', () => (comImposto() ? 'conjuntural_com_imposto' : 'conjuntural')), botao('CVU estrutural', () => 'estrutural')));
+}
+
+const sobreOArquivo = (r, comImposto) => `Os arquivos no formato da CCEE têm as mesmas colunas, na mesma ordem e com os mesmos separadores dos que a CCEE publica, para os PMOs de ${dePmo(r.meses[0])} a ${dePmo(r.meses.at(-1))}. ${!r.imposto.falta ? '' : comImposto ? 'O conjuntural sai com PIS e Cofins, como na tabela. ' : 'O conjuntural sai sem PIS e Cofins, como na tabela. '}${r.so_estrutural ? `O estrutural traz também ${r.so_estrutural} usinas que ainda não estão no conjuntural. ` : ''}Só o nome do arquivo diz que é previsão. No Excel em português, abra por Dados, De Texto/CSV.`;
+
 // ---------------------------------------------------------------- a prova
 
 const DUAS = [['Previsor', 'erro', 'var(--destaque)'], ['Repetir o último CVU', 'repetir', 'var(--neutro)']], barras = (linhas) => DUAS.map(([nome, c, cor]) => ({ nome, cor, tipo: 'coluna', v: linhas.map((l) => l[c]) }));
@@ -150,23 +163,24 @@ export default async function cvuPrevisto(params) {
   const maior = [...r.usinas].filter((u) => u.previsto[0] != null).sort((a, b) => Math.abs(muda(b.previsto[0], b.publicado)) - Math.abs(muda(a.previsto[0], a.publicado)))[0];
   let escolhida = r.usinas.find((u) => u.chave === params.usina) ?? r.usinas.find((u) => u.cod === 47) ?? maior;
   const guardar = () => gravar({ tipo: tipo === 'estrutural' ? tipo : null, imposto: comImposto ? 'com' : null, indice: g === 'todos' ? null : semIndice(g), pmo: m ? r.meses[m] : null, usina: escolhida.chave === '47|POTE2026-15' ? null : escolhida.chave });
-  const alvos = Object.fromEntries(['filtros', 'muda', 'tabela', 'usina'].map((k) => [k, h('div')])), escolha = h('div');
+  const alvos = Object.fromEntries(['filtros', 'muda', 'tabela', 'usina'].map((k) => [k, h('div')])), escolha = h('div'), sobre = h('p', { class: 'fino', style: { 'margin-top': '14px' } });
   alvos.muda.className = alvos.usina.className = 'grade';
   const estrutural = () => tipo === 'estrutural';
   const aMudanca = () => trocar(alvos.muda, async () => (estrutural() ? porAno(r, m) : [partes(r, comImposto), porMes(r, comImposto)]));
+  const oArquivo = () => { sobre.textContent = sobreOArquivo(r, comImposto); };
   const aTabela = () => trocar(alvos.tabela, async () => (estrutural() ? tabelaEstrutural(r, g, m, escolhida.chave, escolher) : tabelaConjuntural(r, g, comImposto, escolhida.chave, escolher)));
   const aUsina = () => trocar(alvos.usina, async () => [daUsina(r, escolhida, comImposto), anosDaUsina(r, escolhida)]);
   const oSeletor = () => escolha.replaceChildren(seletor({ rotulo: 'Usina', valor: escolhida.chave, opcoes: grupos.map((q) => ({ grupo: r.grupos[q], itens: r.usinas.filter((u) => u.grupo === q).map((u) => [u.chave, nomeDe(u)]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')) })), aoMudar: (v) => escolher(r.usinas.find((u) => u.chave === v), true) }));
   function escolher(u, daLista) { escolhida = u; guardar(); aUsina(); if (daLista) aTabela(); else oSeletor(); }
   const osFiltros = () => alvos.filtros.replaceChildren(h('div', { class: 'filtros', style: { 'margin-top': '0' } }, segmentos({ rotulo: 'CVU', valor: tipo, opcoes: [['conjuntural', 'Conjuntural'], ['estrutural', 'Estrutural']], aoMudar: (v) => { tipo = v; guardar(); osFiltros(); aMudanca(); aTabela(); } }),
     estrutural() ? segmentos({ rotulo: 'PMO', valor: m, opcoes: r.meses.map((p, k) => [k, curto(p)]), aoMudar: (v) => { m = v; guardar(); aMudanca(); aTabela(); } })
-      : r.imposto.falta && segmentos({ rotulo: 'PIS e Cofins', valor: comImposto, opcoes: [[false, 'Fora da conta'], [true, 'Na conta']], aoMudar: (v) => { comImposto = v; guardar(); aMudanca(); aTabela(); aUsina(); } })));
-  osFiltros(); oSeletor();
+      : r.imposto.falta && segmentos({ rotulo: 'PIS e Cofins', valor: comImposto, opcoes: [[false, 'Fora da conta'], [true, 'Na conta']], aoMudar: (v) => { comImposto = v; guardar(); aMudanca(); aTabela(); aUsina(); oArquivo(); } })));
+  osFiltros(); oSeletor(); oArquivo();
   await Promise.all([aMudanca(), aTabela(), aUsina()]);
-  const t = r.teste, a0 = t.por_adiante[0];
+  const t = r.teste, a0 = t.por_adiante[0], [entre, troca_] = ['entre', 'troca'].map((q) => t.so_estrutural.find((l) => l.quando === q));
   return [
     topo, r.parados.length ? aviso('atencao', `Sem preço novo há mais de duas semanas: ${r.parados.map((q) => `${q.aberto}, até ${ate(q.ate)}`).join('; ')}. A previsão dessas usinas segue o último preço.`) : null, fatos(r.fatos), alvos.filtros, alvos.muda,
-    secao('Usina a usina', 'Clique numa usina para ver o caminho dela logo abaixo.', h('div', { class: 'filtros' }, seletor({ rotulo: 'O que a usina segue', valor: g === 'todos' ? g : semIndice(g), opcoes: [['todos', 'Todas as usinas'], ...grupos.map((q) => [semIndice(q), r.grupos[q]])], aoMudar: (v) => { g = v === 'nenhum' ? '' : v; guardar(); aTabela(); } })), alvos.tabela),
+    secao('Usina a usina', 'Clique numa usina para ver o caminho dela logo abaixo.', h('div', { class: 'filtros' }, seletor({ rotulo: 'O que a usina segue', valor: g === 'todos' ? g : semIndice(g), opcoes: [['todos', 'Todas as usinas'], ...grupos.map((q) => [semIndice(q), r.grupos[q]])], aoMudar: (v) => { g = v === 'nenhum' ? '' : v; guardar(); aTabela(); } }), solta ? baixar(() => comImposto) : null), alvos.tabela, solta ? sobre : null),
     h('div', { class: 'filtros' }, escolha), alvos.usina,
     secao('O previsor é eficiente?', `${r.veredito} O teste refaz ${t.meses} PMOs, de ${dePmo(t.de)} a ${dePmo(t.ate)}, cada previsão só com o que se sabia na data dela, e compara com o arquivo que a CCEE publicou depois.`,
       h('div', { class: 'grade' }, provaPorMes(r), provaPorAntecedencia(r), provaDasTrocas(r)), h('div', { style: { 'margin-top': '36px' } }, comTitulo('Por índice', provaPorIndice(r)))),
@@ -177,6 +191,7 @@ export default async function cvuPrevisto(params) {
       'O custo publicado dividido pelo dólar revela o índice de cada usina. A central procura a fórmula mais simples que repete os valores já publicados; na maioria das usinas ela erra menos de 0,1%. As que não repetem nenhum índice ficam paradas no último valor.',
       'O Henry Hub da CCEE é o ajuste do contrato que vence, não a média do mês. Nos meses à frente, a conta segue a projeção mensal da EIA. Os outros índices e o dólar ficam no último preço: nos testes, nenhuma projeção aberta foi melhor que isso.',
       `O estrutural tem um valor por ano. A CCEE troca a curva futura nos PMOs de janeiro, maio e setembro${troca >= 0 ? `: a próxima é em ${dePmo(r.meses[troca])}` : ''}. No óleo e no diesel, os anos seguintes usam a projeção anual da EIA, que a conta mantém até sair outra.`,
+      r.so_estrutural && entre && troca_ ? `${r.so_estrutural} usinas só estão no estrutural, quase todas do leilão de capacidade, com contrato que ainda vai começar. A fórmula delas sai do próprio estrutural, e elas aparecem só no arquivo para baixar. No teste, o erro foi de ${num(entre.erro, 1)}% entre as trocas da curva e de ${num(troca_.erro, 1)}% nas trocas; repetir errou ${num(entre.repetir, 1)}% e ${num(troca_.repetir, 1)}%.` : null,
       ['Desde 1º/01/2027 o CVU não leva PIS e Cofins, pela ', fora('https://www.lex.com.br/resolucao-normativa-aneel-no-1-182-de-1o-de-dezembro-de-2026/', 'Resolução Normativa ANEEL 1.182/2026'), '. A alíquota de cada usina saiu do estrutural de janeiro, que já veio sem eles. Algumas usinas da Petrobras não mudaram: nelas a conta tira zero.', r.imposto.suposto ? ' Que o conjuntural também perde o imposto no próximo PMO é suposição: o botão mostra os valores com ele.' : ''],
       'Mês fechado quer dizer com todos os preços dele já publicados, o que leva alguns dias depois da virada. Enquanto isso, a conta completa o mês com os últimos preços.',
       `No teste o imposto foi devolvido aos meses que vieram sem ele, para medir só a previsão da cotação e do dólar. Nos ${a0.meses} PMOs do teste, a faixa de ${t.segura}% mostra o erro que não foi passado em oito de cada dez casos.`,

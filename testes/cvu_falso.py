@@ -18,6 +18,9 @@ USINAS = {
     900: ("Gás Natural", {"jkm": 7.0}, 6.0, 40.0, 30, .0925, "31/12/2030"), 901: ("Gás Natural", {"jkm": 9.0}, 0, 0, 25, 0.0, "31/12/2030"), 902: ("Gás Natural", {"hh": 22.0}, 0, 0, 30, .0925, "28/02/2027"),
     **{910 + i: ("Biomassa", {}, 0, 0, 200 + 30 * i, .0925, "31/12/2030") for i in range(4)},
 }
+# do leilão de capacidade: só no estrutural, porque o contrato começa em 2028, e sem imposto desde sempre
+SO_ESTRUTURAL = {950: ("Gás Natural", {"jkm": 8.0}, 0, 0, 33, 0.0, "31/07/2043")}
+TODAS = USINAS | SO_ESTRUTURAL
 
 
 def indices() -> pd.DataFrame:
@@ -42,7 +45,7 @@ def conjuntural(c: int, pmo: pd.Period, q: pd.Period, I: pd.DataFrame, usd: pd.S
 
 def estrutural(c: int, pmo: pd.Period, ano: int, I: pd.DataFrame, usd: pd.Series) -> float:
     """O valor de um ano, com imposto. A curva do gás americano não anda; as outras respondem à metade do preço à vista, só na troca; óleo e diesel usam 12 meses no primeiro ano."""
-    _, pesos, fixo, real, outros, *_ = USINAS[c]
+    _, pesos, fixo, real, outros, *_ = TODAS[c]
     troca = max(p for p in pd.period_range(pmo - 4, pmo, freq="M") if p.month in cvu.TROCA)
     def cotacao(k: str) -> float:
         if k in ("diesel", "oleo"):
@@ -60,9 +63,9 @@ def _ccee(pasta: str, linhas: list[dict], cabecalho: str) -> None:
 def gravar(I: pd.DataFrame | None = None, usd: pd.Series | None = None, fim: pd.Period = FIM, hoje: date = HOJE, sem: dict[str, pd.Period] | None = None) -> tuple[pd.DataFrame, pd.Series]:
     """Grava os arquivos da CCEE até o PMO `fim` e as cotações abertas até a véspera de `hoje`. `sem`: o mês em que cada tabela sai sem o imposto; o estrutural, na data da norma."""
     sem = {"estr": cvu.TIRA_IMPOSTO} | (sem or {})
-    corte = lambda c, tabela, m: 1 - USINAS[c][5] if tabela in sem and m >= sem[tabela] else 1
+    corte = lambda c, tabela, m: 1 - TODAS[c][5] if tabela in sem and m >= sem[tabela] else 1
     I, usd = indices() if I is None else I, dolar() if usd is None else usd
-    quem = lambda c, m: {"MES_REFERENCIA": f"{m:%Y%m}", "SIGLA_PARCELA": f"Usina {c} (antiga Outra)", "TIPO_COMBUSTIVEL": USINAS[c][0], "LEILAO": "2º Leilão de Energia Nova", "PRODUTO": "2020-15", "INICIO_SUPRIMENTO": "01/01/2020", "TERMINO_SUPRIMENTO": USINAS[c][6], "cod": c}
+    quem = lambda c, m: {"MES_REFERENCIA": f"{m:%Y%m}", "SIGLA_PARCELA": f"Usina {c} (antiga Outra)", "TIPO_COMBUSTIVEL": TODAS[c][0], "LEILAO": "2º Leilão de Energia Nova", "PRODUTO": "POTT2028" if c in SO_ESTRUTURAL else "2020-15", "INICIO_SUPRIMENTO": "01/08/2028" if c in SO_ESTRUTURAL else "01/01/2020", "TERMINO_SUPRIMENTO": TODAS[c][6], "cod": c}
     conj, rev, estr = [], [], []
     for m in pd.period_range("2025-01", fim, freq="M"):
         for c in USINAS:
@@ -70,8 +73,8 @@ def gravar(I: pd.DataFrame | None = None, usd: pd.Series | None = None, fim: pd.
                 custo, outros = (v * corte(c, nome, m) for v in conjuntural(c, m, q, I, usd))
                 if tabela is conj or m < fim:
                     tabela.append(quem(c, m) | {"CUSTO_COMBUSTIVEL": round(custo, 2), "CVU_CONJUNTURAL": round(custo, 2) + round(outros, 2)})
-            if m.year > 2025 or m.month > 1:
-                estr += [quem(c, m) | {"ANO_HORIZONTE": a, "CVU_ESTRUTURAL": round(estrutural(c, m, a, I, usd) * corte(c, "estr", m), 2)} for a in range(m.year, m.year + 5)]
+        for c in TODAS if m.year > 2025 or m.month > 1 else ():
+            estr += [quem(c, m) | {"ANO_HORIZONTE": a, "CVU_ESTRUTURAL": round(estrutural(c, m, a, I, usd) * corte(c, "estr", m), 2)} for a in range(m.year, m.year + 5)]
     for pasta, linhas, cabecalho in (("cvu_conjuntural", conj, "CODIGO_MODELO_PREÇO"), ("cvu_revisado", rev, "CODIGO_MODELO_PREÃ\x87O"), ("cvu_estrutural", estr, "CODIGO_MODELO_PRECO")):
         _ccee(pasta, linhas, cabecalho)
     abertas(I, usd, hoje)

@@ -41,7 +41,7 @@ carga-liquida-prevista, pld-estimado e intercambio usam também o deck do DESSEM
 ele traz a data do deck, a hora em que o modelo rodou e a hora da leitura. Em intercambio, vêm dele todos os limites; "limite_de" diz de que deck é o de cada dia. O deck não é dado aberto. O que vem dele segue o termo de uso do site da CCEE
 (https://www.ccee.org.br/web/guest/termos-de-uso), que só permite reproduzir sem fim lucrativo e com a fonte, a data e a hora.
 
-cvu-previsto usa os arquivos de CVU da CCEE (https://dadosabertos.ccee.org.br), de onde saem os índices implícitos, e preços abertos: EIA e BLS, do governo dos Estados Unidos, de domínio público; GNL da ACER
+cvu-previsto e cvu-arquivos, este com os valores previstos no formato dos arquivos da CCEE, usam os arquivos de CVU da CCEE (https://dadosabertos.ccee.org.br), de onde saem os índices implícitos, e preços abertos: EIA e BLS, do governo dos Estados Unidos, de domínio público; GNL da ACER
 (https://aegis.acer.europa.eu/terminal), reprodução livre com a fonte; óleo combustível do boletim semanal da Comissão Europeia e carvão do Banco Mundial, Creative Commons Atribuição 4.0; dólar, euro e IPCA do Banco Central do Brasil.
 
 A pasta mapa/ traz o relevo do ETOPO 2022 (NOAA) e os rios e lagos do Natural Earth, reduzidos pela central. Os dois são de domínio público. Nela, satelite.webp e perto/ são a imagem do Sentinel-2:
@@ -122,7 +122,7 @@ def rotas() -> dict[str, object]:
     saida: dict[str, object] = {
         "situacao": _situacao, "resumo": painel.resumo, "reservatorios": painel.reservatorios, "merito": painel.merito,
         "series": lambda: [s for s in publicas if s["id"] not in FORA],
-        "radar": radar.resumo, "ena": ena.resumo, "ena-bacias": ena_diaria.resumo, "programa": programa.resumo, "carga-prevista": carga_prevista.resumo, "carga-liquida-prevista": liquida.prevista, "pld-estimado": pld_estimado.resumo, "cvu-previsto": cvu.resumo, "sobra": sobra.resumo, "forma": forma.resumo, "pmo": pmo.resumo, "gsf": gsf.resumo,
+        "radar": radar.resumo, "ena": ena.resumo, "ena-bacias": ena_diaria.resumo, "programa": programa.resumo, "carga-prevista": carga_prevista.resumo, "carga-liquida-prevista": liquida.prevista, "pld-estimado": pld_estimado.resumo, "cvu-previsto": cvu.resumo, "cvu-arquivos": cvu.para_baixar, "sobra": sobra.resumo, "forma": forma.resumo, "pmo": pmo.resumo, "gsf": gsf.resumo,
         "clima": indices.resumo, "previsao": previsao.resumo, "quinzena": quinzena.resumo, "chuva-observada": chuva_observada.resumo, "campos": campos.resumo, "temperatura": temperatura.resumo, "temperatura-meses": temperatura.meses, "referencias": referencias.referencias, **{f"mapa/{k}": f for k, f in mapas.MAPAS.items()},
         "expansao": regulatorio.expansao, "leiloes": regulatorio.leiloes, "limites": regulatorio.limites_pld,
         "decisoes-filtros": regulatorio.filtros_decisoes, "tarifas-filtros": regulatorio.filtros_tarifas,

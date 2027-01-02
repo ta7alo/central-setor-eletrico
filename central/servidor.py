@@ -117,6 +117,7 @@ ROTAS = {
     "carga-liquida-prevista": liquida.prevista,
     "pld-estimado": pld_estimado.resumo,
     "cvu-previsto": cvu.resumo,
+    "cvu-arquivos": cvu.para_baixar,
     "sobra": sobra.resumo,
     "forma": forma.resumo,
     "pmo": pmo.resumo,

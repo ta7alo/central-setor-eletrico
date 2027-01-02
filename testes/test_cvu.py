@@ -62,7 +62,7 @@ def previsto(mundo):
 
 def test_le_os_tres_arquivos_com_o_cabecalho_de_cada_ano(mundo):
     conj, rev, estr = (cvu.publicado(f"cvu_{q}") for q in ("conjuntural", "revisado", "estrutural"))
-    assert len(conj) == 25 * len(falso.USINAS) and len(rev) == 24 * len(falso.USINAS) and len(estr) == 24 * 5 * len(falso.USINAS)
+    assert len(conj) == 25 * len(falso.USINAS) and len(rev) == 24 * len(falso.USINAS) and len(estr) == 24 * 5 * len(falso.TODAS)
     l = conj.iloc[0]
     assert (l["usina"], l["chave"], l["combustivel"], l["leilao"]) == ("Usina 211", "211|2020-15", "GAS NATURAL", "2O LEILAO DE ENERGIA NOVA") and l["termino"] == M("2030-12")
     assert set(estr["ano"]) == set(range(2025, 2032)) and "custo" not in estr
@@ -103,7 +103,7 @@ def test_media_do_mes_completa_os_dias_que_faltam():
 
 def test_imposto_de_cada_usina_sai_do_estrutural_de_janeiro(mundo):
     d = cvu.abrir(falso.HOJE)
-    assert {int(k.split("|")[0]): v for k, v in d.aliquota.items()} == {c: v[5] for c, v in falso.USINAS.items()}
+    assert {int(k.split("|")[0]): v for k, v in d.aliquota.items()} == {c: v[5] for c, v in falso.TODAS.items()}
     assert d.sem == {"conj": None, "rev": None, "estr": M("2027-01")}
 
 
@@ -175,6 +175,71 @@ def test_revisado_sem_imposto_confirma_a_queda(mundo):
     assert "O estrutural e o revisado já saíram sem eles" in textos["O imposto"] and "supõe" not in textos["O imposto"]
 
 
+# ---------------------------------------------------------------- os arquivos no formato da CCEE
+
+def _ler(arquivo: dict) -> pd.DataFrame:
+    return pd.read_csv(io.StringIO(arquivo["texto"]), dtype=str, keep_default_na=False)
+
+
+def test_quem_so_esta_no_estrutural_tem_a_propria_formula(previsto):
+    r, usinas, I, usd = previsto
+    f = cvu.saber(cvu.abrir(falso.HOJE), falso.FIM, falso.FIM - 1, falso.HOJE).so_estrutural["950|POTT2028"]
+    assert f.principal == "jkm" and f.erro < .05 and r["so_estrutural"] == 1 and 950 not in usinas
+    t = _ler(cvu.para_baixar()["estrutural"]).query("CODIGO_MODELO_PRECO == '950' and MES_REFERENCIA == '202702'")
+    assert list(t["CVU_ESTRUTURAL"].astype(float)) == pytest.approx([falso.estrutural(950, M("2027-02"), a, I, usd) for a in range(2027, 2032)], rel=5e-3)
+    assert {q["quando"] for q in r["teste"]["so_estrutural"]} <= {"troca", "entre"} and all(q["erro"] < q["repetir"] for q in r["teste"]["so_estrutural"])
+
+
+def test_o_arquivo_sai_igual_ao_do_portal():
+    t = pd.DataFrame({"MES_REFERENCIA": ["202701"] * 2, "SIGLA_PARCELA": ["UTE Pecém II", "Ato 1, parte 2"], "CVU_CONJUNTURAL": [cvu._numero(366.1), cvu._numero(450.0)], "_k": ["a", "b"]})
+    assert cvu._ccee([t])["texto"].encode("utf-8") == 'MES_REFERENCIA,SIGLA_PARCELA,CVU_CONJUNTURAL\r\n202701,UTE Pecém II,366.1\r\n202701,"Ato 1, parte 2",450'.encode("utf-8")
+    assert [cvu._numero(v) for v in (0, 1200, 4239.3, 18.256)] == ["0", "1200", "4239.3", "18.26"]
+
+
+def test_arquivo_repete_as_linhas_da_ccee_com_os_valores_da_pagina(previsto):
+    r, usinas, *_ = previsto
+    a, meses = cvu.para_baixar(), [p.replace("-", "") for p in r["meses"]]
+    assert {k: v["nome"] for k, v in a.items()} == {k: f"custo_variavel_unitario_{n}.csv" for k, n in (("conjuntural", "conjuntural_previsto_202702_202707"), ("conjuntural_com_imposto", "conjuntural_previsto_202702_202707_com_pis_cofins"), ("estrutural", "estrutural_previsto_202702_202707"))}
+    for qual, campo in (("conjuntural", "previsto"), ("conjuntural_com_imposto", "com_imposto")):
+        t, crus = _ler(a[qual]), cvu._crus("cvu_conjuntural", M("2027-01"))
+        assert list(t.columns) == [c for c in crus if not c.startswith("_")] and len(t) == a[qual]["linhas"] and list(t["MES_REFERENCIA"].unique()) == meses
+        fixas = [c for c in t if c not in ("MES_REFERENCIA", "CUSTO_COMBUSTIVEL", "CVU_CONJUNTURAL")]
+        assert t[t["MES_REFERENCIA"] == "202702"][fixas].values.tolist() == crus[fixas].values.tolist()
+        cod = next(c for c in t if c.startswith("CODIGO"))
+        for d in t.to_dict("records"):
+            assert float(d["CVU_CONJUNTURAL"]) == pytest.approx(usinas[int(d[cod])][campo][meses.index(d["MES_REFERENCIA"])], abs=.011) and float(d["CUSTO_COMBUSTIVEL"]) <= float(d["CVU_CONJUNTURAL"])
+        assert list(t[t[cod] == "902"]["MES_REFERENCIA"]) == ["202702"]  # o contrato dela acaba em fevereiro
+    e = _ler(a["estrutural"])
+    assert len(e[e["MES_REFERENCIA"] == "202702"]) == 5 * len(falso.TODAS) and len(e[e["MES_REFERENCIA"] == "202703"]) == 5 * (len(falso.TODAS) - 1)
+    for c, u in usinas.items():
+        assert list(e[(e["CODIGO_MODELO_PRECO"] == str(c)) & (e["MES_REFERENCIA"] == "202702")]["CVU_ESTRUTURAL"].astype(float)) == pytest.approx(u["estrutural"]["previsto"][0], abs=.011)
+
+
+def test_usina_com_dois_contratos_sai_em_duas_linhas(mundo):
+    arq = next((config.BRUTO / "cvu_conjuntural").glob("2027*"))
+    t = pd.read_json(io.StringIO(cvu._crus("cvu_conjuntural", M("2027-01")).drop(columns=["_k", "_de", "_ate"]).to_json(orient="records")), dtype=False)
+    novo = t[t.iloc[:, t.columns.str.startswith("CODIGO").argmax()] == "12"].assign(INICIO_SUPRIMENTO="01/04/2027")
+    novo["CUSTO_COMBUSTIVEL"], novo["CVU_CONJUNTURAL"] = (str(round(float(novo[c].iloc[0]) / 2, 2)) for c in ("CUSTO_COMBUSTIVEL", "CVU_CONJUNTURAL"))
+    t.loc[novo.index, "TERMINO_SUPRIMENTO"] = "31/03/2027"
+    falso.gravar_tabela(pd.concat([t, novo], ignore_index=True), arq)
+    a = _ler(cvu.arquivos(cvu.calcular(cvu.abrir(falso.HOJE), falso.HOJE), False)["conjuntural"])
+    q = a[a[next(c for c in a if c.startswith("CODIGO"))] == "12"]
+    assert list(zip(q["MES_REFERENCIA"], q["INICIO_SUPRIMENTO"])) == [("202702", "01/01/2020"), ("202702", "01/04/2027"), ("202703", "01/01/2020"), ("202703", "01/04/2027"), ("202704", "01/04/2027"), ("202705", "01/04/2027"), ("202706", "01/04/2027"), ("202707", "01/04/2027")]
+    v = q["CVU_CONJUNTURAL"].astype(float).tolist()
+    assert v[1] == pytest.approx(v[0] / 2, rel=.01) and v[3] == pytest.approx(v[2] / 2, rel=.01)
+
+
+def test_na_virada_do_ano_o_estrutural_troca_o_horizonte(mundo):
+    for velho in config.BRUTO.glob("cvu_*/2027*"):
+        velho.unlink()
+    falso.gravar(fim=M("2026-10"), hoje=date(2026, 10, 2))
+    a = cvu.arquivos(cvu.calcular(cvu.abrir(date(2026, 10, 2)), date(2026, 10, 2)), True)
+    e = _ler(a["estrutural"])
+    for p, anos in (("202612", range(2026, 2031)), ("202701", range(2027, 2032))):
+        q = e[e["MES_REFERENCIA"] == p]
+        assert q["ANO_HORIZONTE"].astype(int).tolist() == list(anos) * len(falso.TODAS) and q["CODIGO_MODELO_PRECO"].tolist() == [str(c) for c in falso.TODAS for _ in anos] and (q["CVU_ESTRUTURAL"].astype(float) > 0).all()
+
+
 # ---------------------------------------------------------------- o teste
 
 def test_o_teste_acerta_com_a_cotacao_fechada_e_erra_mais_longe(previsto):
@@ -229,7 +294,8 @@ def test_resposta_honesta_quando_o_previsor_nao_ajuda():
 
 def test_rota_site_e_referencias(previsto):
     assert servidor.ROTAS["cvu-previsto"]()["pmo"] == "2027-01" and '"cvu-previsto": cvu.resumo' in inspect.getsource(estatico.rotas)
-    assert all(x in estatico.LICENCAS for x in ("cvu-previsto", "ACER", "Comissão Europeia", "Banco Mundial", "BLS"))
+    assert set(servidor.ROTAS["cvu-arquivos"]()) == {"conjuntural", "conjuntural_com_imposto", "estrutural"} and '"cvu-arquivos": cvu.para_baixar' in inspect.getsource(estatico.rotas)
+    assert all(x in estatico.LICENCAS for x in ("cvu-previsto", "cvu-arquivos", "ACER", "Comissão Europeia", "Banco Mundial", "BLS"))
     r = referencias.referencias()
     assert (r["cvu.conjuntural"]["edicao"], r["cvu.revisado"]["edicao"], r["cvu.estrutural"]["edicao"], r["cvu.projecao"]["edicao"]) == ("2027-01", "2026-12", "2027-01", "2026-12") and r["cvu.dolar"]["ate"] == "2027-01-01"
 
