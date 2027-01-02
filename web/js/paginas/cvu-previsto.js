@@ -170,7 +170,7 @@ export default async function cvuPrevisto(params) {
     h('div', { class: 'filtros' }, escolha), alvos.usina,
     secao('O previsor é eficiente?', `${r.veredito} O teste refaz ${t.meses} PMOs, de ${dePmo(t.de)} a ${dePmo(t.ate)}, cada previsão só com o que se sabia na data dela, e compara com o arquivo que a CCEE publicou depois.`,
       h('div', { class: 'grade' }, provaPorMes(r), provaPorAntecedencia(r), provaDasTrocas(r)), h('div', { style: { 'margin-top': '36px' } }, comTitulo('Por índice', provaPorIndice(r)))),
-    secao('Os índices que a CCEE usa', 'Nenhum dos seis tem cotação aberta. A central põe no lugar de cada um o preço público que anda com ele, e mede a diferença.', h('div', { class: 'pilha' }, caminhos(r), tabelaDosIndices(r))),
+    secao('Os índices que a CCEE usa', 'As cotações dos seis são pagas e não podem ser republicadas. A central põe no lugar de cada uma o preço público que anda com ela, e mede a diferença.', h('div', { class: 'pilha' }, caminhos(r), tabelaDosIndices(r))),
     secao('Como a conta é feita', null, notas([
       ['A regra está no ', fora('https://www.ccee.org.br/mercado/regras-de-mercado', 'módulo 16 das Regras de Comercialização'), ', da CCEE: o CVU soma o combustível, que é um fator da usina vezes a cotação em dólar vezes a PTAX média, e os demais custos, que seguem o IPCA uma vez por ano.'],
       'O conjuntural do PMO de um mês usa a cotação e o dólar médios de dois meses antes. O CVU revisado usa os do mês anterior: por isso ele já mostra o conjuntural do mês seguinte.',
