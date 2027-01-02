@@ -10,8 +10,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
-from . import cascatas, catalogo, config, dessem, grades, intercambio, regulatorio, series, temperatura
-from .deposito import brutos, con, ler_parquet, manifesto
+from . import cascatas, catalogo, config, cvu, dessem, grades, intercambio, regulatorio, series, temperatura
+from .deposito import brutos, con, ler_json, ler_parquet, manifesto
 from .fontes import acervo, chuva
 from .fontes import temperatura as fonte
 from .fontes import vento
@@ -87,6 +87,12 @@ def _das_tabelas(lidos: dict[str, str]) -> dict[str, dict]:
     if brutos("pmo"):
         with con() as c:
             saida["ons.pmo"] = {"nome": "ONS, simulação do PMO", "edicao": c.execute(f"select max(pmo) from {ler_parquet(brutos('pmo'))}").fetchone()[0], "lido": lidos.get("pmo")}
+    if r := ler_json(cvu.ARQUIVO):
+        for nome, pasta, campo in (("conjuntural", "cvu_conjuntural", "pmo"), ("revisado", "cvu_revisado", "revisado"), ("estrutural", "cvu_estrutural", "estrutural")):
+            saida[f"cvu.{nome}"] = {"nome": f"CCEE, CVU {nome}", "edicao": r[campo], "lido": lidos.get(pasta)}
+        saida["cvu.precos"] = {"nome": "EIA, ACER, Comissão Europeia e Banco Mundial", "ate": min(i["ate"] for i in r["indices"] if len(i["ate"]) == 10), "lido": lidos.get("cvu_indices")}  # até onde vão todos os preços diários
+        saida["cvu.dolar"] = {"nome": "PTAX, Banco Central", "ate": r["dolar"]["ate"]}
+        saida["cvu.projecao"] = {"nome": "EIA, projeção do Henry Hub", "edicao": r["edicao"], "lido": lidos.get("steo")}
     if limites := regulatorio.limites_pld():
         saida["limites"] = {"nome": "ANEEL, despacho", "ate": max(l["publicacao"] for l in limites)}
     for f in catalogo.PORTAIS:

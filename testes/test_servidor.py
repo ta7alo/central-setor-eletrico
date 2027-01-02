@@ -14,7 +14,7 @@ web = TestClient(servidor.app)
 
 def test_sem_dados_a_tela_explica():
     r = web.get("/dados/situacao.json").json()
-    assert {f["id"] for f in r["fontes"]} == {"ons", "ccee", "acervo", "aneel", "noaa", "gefs", "cpc", "merge", "metar", "ecmwf", "chirps", "monitor"} and r["series"] == []
+    assert {f["id"] for f in r["fontes"]} == {"ons", "ccee", "acervo", "aneel", "noaa", "gefs", "cpc", "merge", "metar", "ecmwf", "chirps", "monitor", "combustiveis"} and r["series"] == []
     r = web.get("/dados/resumo.json")
     assert r.status_code == 404 and "Ainda sem dados: EAR por subsistema (ONS)" in r.json()["erro"]
 
@@ -23,7 +23,7 @@ def test_sem_dados_a_tela_explica():
                                   "dados/previsao.json", "dados/mapa/mar.json", "dados/mapa/meses.json", "dados/mapa/series.json", "dados/quinzena.json", "dados/mapa/quinzena.json", "dados/chuva-observada.json", "dados/mapa/chuva-observada.json",
                                   "dados/campos.json", *(f"dados/mapa/campos-{g}.json" for g in ("250", "500", "850", "superficie", "vertical", "chuva")),
                                   "dados/radar.json", "dados/ena.json", "dados/ena-local/sin.json", "dados/programa.json", "dados/carga-prevista.json", "dados/sobra.json", "dados/forma.json", "dados/pmo.json", "dados/gsf.json",
-                                  "dados/operacao.json", "dados/intercambio.json", "dados/cascatas.json", "dados/cascata/grande.json", "dados/usinas.json"])
+                                  "dados/cvu-previsto.json", "dados/operacao.json", "dados/intercambio.json", "dados/cascatas.json", "dados/cascata/grande.json", "dados/usinas.json"])
 def test_sem_dados_nenhuma_rota_da_erro_interno(rota):
     r = web.get("/" + rota)
     assert r.status_code == 404 and r.json()["erro"].startswith("Ainda sem dados")

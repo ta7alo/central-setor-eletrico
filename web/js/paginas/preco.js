@@ -16,6 +16,6 @@ export default async function preco() {
       n('cd', 'último dia', 'CMO, DESSEM', (l) => l.cmo?.dia), n('c7', 'média de 7 dias', 'CMO, DESSEM', (l) => l.cmo?.media7), n('cs', 'última semana', 'CMO, DECOMP', (l) => l.cmo?.semanal), n('ca', 'semana anterior', 'CMO, DECOMP', (l) => l.cmo?.anterior)] });
   return [
     cabeca('PLD e CMO', lim ? `Em ${ano}, o piso do PLD é R$ ${num(lim.minimo, 2)}/MWh; o teto estrutural, R$ ${num(lim.maximo_estrutural, 2)}; e o horário, R$ ${num(lim.maximo_horario, 2)}.` : 'Preço e custo marginal por submercado.', [doPLD && 'pld.horario', 'cmo.semihorario', 'cmo.semanal']),
-    semPLD, quadro, h('div', { class: 'pilha', style: { 'margin-top': '36px' } }, paineis.filter(Boolean)), veja(['pld-estimado', 'O PLD de cada hora dos próximos dias'], ['forma', 'O preço hora a hora e o que cada fonte recebe'], ['pmo', 'O que a simulação do PMO espera'], ['termicas', 'Ordem de mérito e motivo do despacho'], ['regulatorio?aba=bandeiras', 'Limites do PLD ano a ano']),
+    semPLD, quadro, h('div', { class: 'pilha', style: { 'margin-top': '36px' } }, paineis.filter(Boolean)), veja(['pld-estimado', 'O PLD de cada hora dos próximos dias'], ['forma', 'O preço hora a hora e o que cada fonte recebe'], ['pmo', 'O que a simulação do PMO espera'], ['cvu-previsto', 'O próximo ajuste do CVU das térmicas'], ['termicas', 'Ordem de mérito e motivo do despacho'], ['regulatorio?aba=bandeiras', 'Limites do PLD ano a ano']),
   ];
 }

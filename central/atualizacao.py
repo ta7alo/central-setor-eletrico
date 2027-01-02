@@ -8,19 +8,21 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
-from . import campos, catalogo, chuva_mensal, config, ena_diaria, externos, pld_estimado, pmo, previsao, quinzena, regulatorio, series
+from . import campos, catalogo, chuva_mensal, config, cvu, ena_diaria, externos, pld_estimado, pmo, previsao, quinzena, regulatorio, series
 from .deposito import Relatorio, ler_json, manifesto, salvar_json
-from .fontes import acervo, aneel, campos as fonte_campos, carga, ccee, chuva, clima, merge, monitor, ons, temperatura, vento
+from .fontes import acervo, aneel, campos as fonte_campos, carga, ccee, chuva, clima, combustiveis, merge, monitor, ons, temperatura, vento
 from .rede import FalhaRede, esquecer, pausa
 from .temperatura import derivar as derivar_temperatura
 
 # De quem é cada arquivo, pelo endereço. Vale o primeiro que casar: as chuvas da NOAA vêm antes do endereço geral dela, e o Acervo, antes do da CCEE.
 _ENDERECO = {"ons": ("ons-aws-prod", "apicarga.ons"), "acervo": ("www.ccee.org.br",), "ccee": ("ccee.org.br",), "aneel": ("aneel.gov.br",), "gefs": ("noaa-gefs-pds", "noaa-gfs-bdp-pds"), "cpc": ("CPC_UNI_PRCP",), "merge": ("ftp.cptec.inpe.br",), "metar": ("aviationweather.gov",),
-             "ecmwf": ("ecmwf-open-data", "data.ecmwf.int"), "chirps": ("data.chc.ucsb.edu",), "noaa": ("noaa.gov",), "monitor": (monitor.endereco(), "unifei.edu.br")}
+             "ecmwf": ("ecmwf-open-data", "data.ecmwf.int"), "chirps": ("data.chc.ucsb.edu",), "noaa": ("noaa.gov",), "monitor": (monitor.endereco(), "unifei.edu.br"),
+             "combustiveis": ("www.eia.gov", "acer.europa.eu", "energy.ec.europa.eu", "worldbank.org", "api.bcb.gov.br", "api.bls.gov")}
 NOMES = {"ons": "ONS", "ccee": "CCEE", "acervo": "CCEE, deck do DESSEM", "aneel": "ANEEL", "noaa": "NOAA, índices", "gefs": "NOAA, previsões GEFS e GFS", "cpc": "NOAA, chuva por dia", "metar": "NOAA, aeroportos", "ecmwf": "ECMWF",
-         "merge": "INPE, chuva do MERGE", "chirps": "CHIRPS, chuva por mês", "monitor": "Monitor de teleconexões"}
+         "merge": "INPE, chuva do MERGE", "chirps": "CHIRPS, chuva por mês", "monitor": "Monitor de teleconexões",
+         "combustiveis": "Preços de combustível e câmbio"}
 _PORTAL = {"gefs": "https://registry.opendata.aws/noaa-gefs", "metar": "https://aviationweather.gov", "cpc": "https://psl.noaa.gov/data/gridded/data.cpc.globalprecip.html",
-           "ecmwf": "https://www.ecmwf.int/en/forecasts/datasets/open-data", "merge": merge.BASE, "chirps": "https://www.chc.ucsb.edu/data/chirps3", "acervo": acervo.PAGINA}
+           "ecmwf": "https://www.ecmwf.int/en/forecasts/datasets/open-data", "merge": merge.BASE, "chirps": "https://www.chc.ucsb.edu/data/chirps3", "acervo": acervo.PAGINA, "combustiveis": "https://www.eia.gov/dnav/pet/pet_pri_spt_s1_d.htm"}
 OPCIONAIS = ("acervo",)  # sem elas a central faz a conta sozinha: a vigia do site não cobra a que nunca respondeu
 
 def _ons(aviso) -> Relatorio:
@@ -31,7 +33,7 @@ def _ons(aviso) -> Relatorio:
 
 # As demoradas ficam por último, para não atrasar o resto: a CCEE atende uma chamada por vez, com espera, e a rodada do ECMWF leva uns três minutos.
 ETAPAS = (
-    {"ons": _ons, "aneel": aneel.atualizar, "noaa": clima.atualizar, "monitor": monitor.atualizar,
+    {"ons": _ons, "aneel": aneel.atualizar, "noaa": clima.atualizar, "monitor": monitor.atualizar, "combustiveis": combustiveis.atualizar,
      "gefs": lambda aviso: chuva.gefs(aviso).juntar(temperatura.gefs(aviso)).juntar(vento.atualizar("gefs", aviso)).juntar(fonte_campos.atualizar("gfs", aviso)), "cpc": chuva.observada, "merge": merge.atualizar, "metar": temperatura.observada, "chirps": chuva.mensal},
     {"ccee": ccee.atualizar, "ecmwf": lambda aviso: chuva.ecmwf(aviso).juntar(merge.ecmwf(aviso)).juntar(temperatura.ecmwf(aviso)).juntar(vento.atualizar("ecmwf", aviso)).juntar(fonte_campos.atualizar("ecmwf", aviso))},
     {"acervo": acervo.atualizar},  # sozinho: o site da CCEE e o portal de dados abertos dela não recebem chamada ao mesmo tempo
@@ -100,7 +102,7 @@ def _anotar_fonte(fonte: str, rel: Relatorio, inicio: float) -> None:
 def montar(aviso=lambda _: None) -> dict[str, str]:
     """Reconstrói séries e tabelas a partir dos arquivos locais, sem acessar a rede."""
     erros = {**chuva_mensal.derivar(aviso), **previsao.derivar(aviso), **quinzena.derivar(aviso), **derivar_temperatura(aviso), **campos.derivar(aviso), **pmo.derivar(aviso), **series.construir(aviso), **regulatorio.construir(aviso)}
-    erros |= {**pld_estimado.derivar(aviso), **ena_diaria.derivar(aviso)}  # usam as séries que acabaram de sair
+    erros |= {**pld_estimado.derivar(aviso), **ena_diaria.derivar(aviso), **cvu.derivar(aviso)}  # usam as séries que acabaram de sair
     erros |= {f"externos/{k}": v for k, v in externos.importar().items()}
     s = ler_json(_guarda(), {}) or {}
     s["erros"] = erros

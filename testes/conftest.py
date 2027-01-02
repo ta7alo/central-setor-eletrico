@@ -24,14 +24,14 @@ def pytest_sessionfinish():
 @pytest.fixture(autouse=True)
 def isolado(monkeypatch):
     """Pastas vazias, caches limpos e rede proibida a cada teste."""
-    from central import ajuste, atualizacao, campos, carga_prevista, cascatas, chuva_mensal, chuva_observada, consulta, ena, ena_diaria, forma, grades, gsf, historico, indices, intercambio, liquida, medias, operacao, pld_estimado, pmo, previsao, programa, quinzena, radar, series, servidor, similaridade, sobra, temperatura, vento
+    from central import ajuste, atualizacao, campos, carga_prevista, cascatas, chuva_mensal, chuva_observada, consulta, cvu, ena, ena_diaria, forma, grades, gsf, historico, indices, intercambio, liquida, medias, operacao, pld_estimado, pmo, previsao, programa, quinzena, radar, series, servidor, similaridade, sobra, temperatura, vento
     from central.fontes import carga
 
     assert BASE in config.DADOS.parents
     shutil.rmtree(BASE, ignore_errors=True)
     config.preparar_pastas()
     config.EXTERNOS.mkdir(parents=True)
-    for modulo in (ajuste, campos, carga_prevista, cascatas, intercambio, operacao, series, similaridade, consulta, servidor, chuva_mensal, chuva_observada, ena, ena_diaria, forma, grades, gsf, indices, liquida, medias, pld_estimado, pmo, previsao, programa, quinzena, radar, sobra, temperatura, vento):
+    for modulo in (ajuste, campos, carga_prevista, cascatas, intercambio, operacao, series, similaridade, consulta, servidor, chuva_mensal, chuva_observada, cvu, ena, ena_diaria, forma, grades, gsf, indices, liquida, medias, pld_estimado, pmo, previsao, programa, quinzena, radar, sobra, temperatura, vento):
         for f in vars(modulo).values():
             if hasattr(f, "cache_clear"):
                 f.cache_clear()
