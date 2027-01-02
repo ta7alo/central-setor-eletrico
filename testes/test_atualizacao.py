@@ -7,7 +7,7 @@ import pytest
 
 from central import atualizacao, config
 from central.__main__ import FONTES
-from central.deposito import Relatorio, salvar_json
+from central.deposito import Relatorio, anotar, salvar_json
 from central.fontes import ccee, ons
 from central.rede import registrar_pausa
 
@@ -68,7 +68,20 @@ def test_em_janeiro_o_pld_do_ano_que_acabou_ainda_se_confere(hoje, recentes):
          "recursos": [{"id": str(a), "nome": f"PLD_HORARIO_{a}", "formato": "CSV", "url": f"https://x/{a}", "modificado": ""} for a in (2025, 2026, 2027)]}]})
     lista, avisos = ccee.remotos(hoje)
     assert {r.destino.split("/")[1].removesuffix(".parquet") for r in lista if r.recente} == recentes and len(lista) == 3
-    assert avisos == [f"{c}: sem arquivos no catálogo" for c in ("mre_mensal", "sazonalizacao_mre_gf_fator_ajuste")]
+    assert avisos == [f"{c}: sem arquivos no catálogo" for c in ccee.CONJUNTOS if c != "pld_horario"]
+
+
+def test_cvu_se_confere_uma_vez_por_dia():
+    conjunto = "custo_variavel_unitario_conjuntural"
+    salvar_json(config.ESTADO / "catalogo_ccee.json", {"obtido": "2026-12-27T00:00:00", "conjuntos": [
+        {"id": conjunto, "titulo": "", "descricao": "", "tags": [], "modificado": "", "recursos": [{"id": str(a), "nome": f"{conjunto}_{a}", "formato": "CSV", "url": f"https://x/{a}", "modificado": ""} for a in (2026, 2027)]}]})
+    recentes = lambda: {r.destino for r in ccee.remotos(date(2027, 2, 1))[0] if r.recente}
+    destino = f"cvu_conjuntural/{conjunto}_2027.parquet"
+    assert recentes() == {destino}
+    anotar({destino: {"conferido": (datetime.now() - timedelta(hours=3)).isoformat()}})
+    assert recentes() == set()
+    anotar({destino: {"conferido": (datetime.now() - timedelta(hours=21)).isoformat()}})
+    assert recentes() == {destino}
 
 
 def _catalogo_ons(*urls):

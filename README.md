@@ -65,6 +65,7 @@ Não há senha: quem estiver na mesma rede vê tudo, inclusive o que estiver na 
 | Sobra de energia | Água vertida com máquina disponível e corte de eólicas e solares: quanto, em que hora, por quê, onde e o efeito no PLD |
 | PLD e CMO | PLD por dia e por hora, CMO semi-horário (DESSEM) e semanal (DECOMP), contra o piso e o teto |
 | PLD estimado | O PLD dos próximos dias em cada submercado, por hora e na média do dia, tirado da carga líquida e do custo marginal do DESSEM: mediana, valor esperado, faixa e chance de sair do piso; e o quanto a conta costuma errar |
+| CVU previsto | O próximo ajuste do CVU conjuntural e do estrutural da CCEE, usina a usina, para seis PMOs: o que vem da cotação, do dólar e do imposto, a faixa, o teste contra os arquivos que a CCEE já publicou e os previstos para baixar no mesmo formato dela |
 | Forma do preço | PLD por hora e mês, horas caras e baratas, horas no piso, o preço que cada fonte recebe e a diferença entre submercados |
 | Projeção do PMO | PLD esperado nos cenários do NEWAVE até 2030, o que mudou de uma edição para outra, as premissas e quanto a projeção errou |
 | GSF | GSF do MRE por mês, inclusive o corrente, e quanto custa a quem vendeu toda a garantia física |
@@ -101,6 +102,7 @@ Não há senha: quem estiver na mesma rede vê tudo, inclusive o que estiver na 
 | Carga, 15 dias | ONS: carga por dia e API de carga. GEFS e ECMWF: temperatura | A previsão inteira |
 | Carga líquida | ONS: balanço de energia por hora, carga programada, eólica e solar previstas para o programa. GEFS e ECMWF: vento. ANEEL: lugar e potência dos parques. CCEE: deck do DESSEM | A subtração e tudo o que vem depois do último programa do ONS |
 | PLD estimado | CCEE: PLD horário e CMO do DESSEM. ANEEL: limites do PLD | A estimativa inteira |
+| CVU previsto | CCEE: CVU conjuntural, revisado e estrutural. EIA: Brent, diesel, Henry Hub e projeção mensal. ACER: GNL. Comissão Europeia: óleo combustível. Banco Mundial: carvão. Banco Central: dólar, euro e IPCA. BLS: CPI-U | A fórmula de cada usina, a previsão e o teste |
 | Fora do comum | As séries da própria central | A posição entre os anos e os recordes |
 
 ### Operação do sistema
@@ -181,6 +183,26 @@ A central divide a geração hidráulica do SIN, que o ONS publica todo dia, pel
 - **O que ela não vê,** depois da sexta-feira ou sem o deck: restrição de transmissão, manutenção de usinas e o valor da água que uma revisão do PMO ainda vai trazer. Quando ele muda, a curva só acompanha depois que o preço novo aparece. Não é o preço oficial, que a CCEE publica por volta das 16h30 da véspera.
 - **O placar** guarda o que a central estimou para cada dia antes das 16h da véspera e compara com o que saiu.
 - **Limite do teste:** três coisas vêm do período inteiro, e por isso o erro de verdade pode ser um pouco maior: o peso de cada modelo de vento, os parâmetros da curva do preço e o cadastro de parques, que é o de hoje. Tudo fica em `referencias/carga_liquida.npz`; refaça com `central.bat prova <pasta>` se o GEFS ou o ECMWF trocar de versão ou se houver muito parque novo.
+
+### CVU previsto
+
+- **A regra** está no módulo 16 das Regras de Comercialização. O CVU soma o combustível (um fator da usina vezes a cotação em dólar vezes a PTAX média) e os demais custos, que seguem o IPCA uma vez por ano. O conjuntural do PMO de um mês usa a cotação de dois meses antes; o revisado, a do mês anterior. O conjuntural vale no despacho e nos dois primeiros meses do NEWAVE; o estrutural, do terceiro em diante.
+- **Os índices** são Henry Hub, JKM, Brent, diesel, óleo combustível e carvão importado, mais o dólar, o IPCA e a inflação americana. As cotações são pagas e a CCEE não as publica. O caminho de cada uma sai do custo publicado das usinas, dividido pelo dólar; daí em diante a conta usa o preço aberto que anda com ela. O NBP está na regra, mas nenhuma usina publicada mostrou depender dele.
+- **A fórmula de cada usina** é a mais simples que repete os valores já publicados. As que não repetem nenhum índice ficam paradas no último valor.
+- **O teste** refaz cada PMO só com o que se sabia na data e compara com o arquivo que a CCEE publicou depois. De julho de 2025 a janeiro de 2027, erro médio do conjuntural nas usinas que seguem alguma cotação, em %:
+
+| Quanto falta para a cotação do mês fechar | Fechada | 1 mês | 2 meses | 3 meses | 4 meses | 5 meses |
+|---|---|---|---|---|---|---|
+| Esta previsão | 3,5 | 9,7 | 12,7 | 16,3 | 18,6 | 20,5 |
+| Repetir o último CVU | 9,8 | 14,8 | 19,2 | 21,8 | 22,6 | 24,6 |
+| PMOs em que a previsão foi melhor | 17 de 19 | 15 de 18 | 14 de 17 | 10 de 16 | 9 de 15 | 7 de 14 |
+
+- **Por índice,** com a cotação fechada, previsão contra repetir: Henry Hub 3,7% e 15,6%; JKM 3,9% e 8,7%; Brent 0,5% e 8,9%; diesel 1,8% e 7,7%; óleo combustível 2,8% e 5,8%. No carvão importado, 6,2% e 6,1%: não ajuda.
+- **Estrutural:** a CCEE troca a curva futura nos PMOs de janeiro, maio e setembro. Entre uma troca e outra só o dólar e as médias andam, e o erro é de 0,06%. Nas cinco trocas do teste, o primeiro ano errou de 3,9% a 7,2%, contra 4,3% a 27,3% de repetir; em setembro de 2026 repetir foi melhor.
+- **Usinas que só estão no estrutural,** quase todas do leilão de capacidade, com contrato que ainda vai começar: a fórmula sai do próprio estrutural, em que cada ano conta como um mês. No teste, 0,2% de erro entre as trocas da curva e 3,9% nas trocas, contra 1,0% e 11,6% de repetir.
+- **Para baixar:** o conjuntural e o estrutural previstos saem nas colunas, na ordem e com os separadores do portal da CCEE, com os seis PMOs (`dados/cvu-arquivos.json`). O gravador repete byte a byte os arquivos de janeiro de 2027. Só o nome do arquivo diz que é previsão.
+- **PIS e Cofins** saem do CVU desde 01/01/2027, pela Resolução Normativa ANEEL 1.182/2026. A alíquota de cada usina vem do estrutural de janeiro, que já saiu sem eles. Enquanto o conjuntural não vier sem o imposto, a retirada no PMO seguinte é suposição, e a página mostra os valores com e sem.
+- **O que a conta não vê:** contrato novo, reajuste em data própria e as usinas do sistema isolado. A escolha dos preços abertos olhou todo o período do teste: espere um erro um pouco maior daqui para a frente.
 
 ### Deck do DESSEM
 

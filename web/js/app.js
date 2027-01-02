@@ -13,7 +13,7 @@ const TEMAS = [
   ['Operação do sistema', [['operacao', 'Operação do dia', 'M4 4h6v5H4zM14 4h6v5h-6zM9 15h6v5H9zM10 6.500h4M7 9l4 6M17 9l-4 6'],
     ['intercambio', 'Intercâmbio e limites', 'M3 8h15M14 4l4 4-4 4M21 16H6M10 12l-4 4 4 4'], ['cascatas', 'Diagramas das usinas', 'M8 3h8l-2.500 5h-3zM12 8v3M8 11h8l-2.500 5h-3zM12 16v2M4 21c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2'],
     ['mapa-usinas', 'Mapa 3D das usinas', 'M3 17l6-3 6 3 6-3V6l-6 3-6-3-6 3zM9 6v8M15 9v8M12 3v3'], ['entenda', 'Entenda a operação', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.300-1 .8-1 1.700M12 16.500v.1']]],
-  ['Preço e regulação', [['preco', 'PLD e CMO', 'M3 3v18h18M7 15l4-5 3 3 5-7'], ['pld-estimado', 'PLD estimado', 'M3 3v18h18M6 14l4-4 3 3M15 11l2-2M19 7l1-1M16 16h.01M19 14h.01M13 17h.01'], ['forma', 'Forma do preço', 'M3 3v18h18M6 17h3v-5h3v3h3V7h3v7h2'],
+  ['Preço e regulação', [['preco', 'PLD e CMO', 'M3 3v18h18M7 15l4-5 3 3 5-7'], ['pld-estimado', 'PLD estimado', 'M3 3v18h18M6 14l4-4 3 3M15 11l2-2M19 7l1-1M16 16h.01M19 14h.01M13 17h.01'], ['cvu-previsto', 'CVU previsto', 'M9 3c1 4 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5.5.5 1.5 1 2 1.5 2.5C9 8.5 9.5 6 9 3zM19 20V9M16 12l3-3 3 3'], ['forma', 'Forma do preço', 'M3 3v18h18M6 17h3v-5h3v3h3V7h3v7h2'],
     ['pmo', 'Projeção do PMO', 'M3 3v18h18M6 15l5-3M11 12l9-7M11 12l9 1M11 12l9 6'], ['gsf', 'GSF', 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11zM8.500 14h7'],
     ['regulatorio', 'Regulatório', 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8']]],
   ['Previsão para 15 dias', [['chuva', 'Chuva', 'M7 15a4 4 0 0 1 .5-8A6 6 0 0 1 19 9a3.5 3.5 0 0 1-1 6.900M8 18l-1 3M13 18l-1 3M18 18l-1 3'],

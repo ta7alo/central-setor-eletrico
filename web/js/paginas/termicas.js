@@ -36,6 +36,6 @@ export default async function termicas(params) {
     cabeca('Térmicas', 'Quem está na ordem de mérito, quanto custa e por que gerou.', ref),
     h('div', { class: 'filtros', style: { 'margin-top': '0' } }, segmentos({ rotulo: 'Subsistema', valor: dim, opcoes: ['SIN', ...SUBS].map((q) => [q, q === 'SE' ? 'SE/CO' : q]), aoMudar: (v) => { dim = v; gravar({ sub: v }); desenhar(); } })), alvo,
     secao('CVU por usina', `Semana até ${data(m.semana)}. Disponibilidade e geração de ${data(m.dia)}.`, tab),
-    veja(['programa', 'As térmicas no programa de hoje, uma a uma'], ['preco', 'PLD e CMO']),
+    veja(['cvu-previsto', 'O próximo ajuste do CVU de cada usina'], ['programa', 'As térmicas no programa de hoje, uma a uma'], ['preco', 'PLD e CMO']),
   ];
 }
